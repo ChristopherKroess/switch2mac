@@ -5,7 +5,7 @@ Title ID `0400C3F00006E000`. Profile: [`nxnative/dm/games/0400C3F00006E000`](../
 | Version | Title version | Status |
 |---|---|---|
 | 1.0.0 | 0 | Tested on an M1 Max (64 GB, macOS 26): title, menus, Grand Prix, free roam, traffic and movies; ~58 fps in races with Performance mode on, 2560x1440 |
-| 1.8.0 | 917504 | Tested on an M4 Pro (24 GB, macOS 27): title, menus, a full race; 60 fps with Performance mode on, 2560x1440. Memory rose to ~18 GB (peak 19 GB) over 11 minutes. Modules `main subsdk0 subsdk1 sdk` (subsdk1 is nnEcli, Mono; `main` takes only its allocator). 20 of 317 run-time shaders are new in 1.8.0 and not in the dump: the first race saves them, then `refresh` + `install` |
+| 1.8.0 | 917504 | Tested on an M4 Pro (24 GB, macOS 27) in menus and one to four player races at 2560×1440. Modules `main subsdk0 subsdk1 sdk` include nnEcli in subsdk1. The game uses its allocator. The first race saves 20 new runtime shaders for `refresh` and `install`. |
 | other updates | — | **Untested**, not in the profile |
 
 ## Files here
@@ -15,43 +15,53 @@ Title ID `0400C3F00006E000`. Profile: [`nxnative/dm/games/0400C3F00006E000`](../
 | `game.json` | title ID, name, version and RomFS marker: how `switch2mac.py` knows this game |
 | `launcher.py` | writes the app's settings list (`Resources/dm/launcher.json`): nxnative's generic settings plus Performance overlay, Performance mode and this game's defaults |
 | `runtime_shaders.tsv` | where each of the 317 shaders the game builds at run time sits in the dump (file, offset, size, checked by its key); `build` extracts them so the first launch has no black screen, black minimap, frozen intro movie or missing models |
-| `env.txt` | switches baked into the app (`DM_FPS=60`: frame pacing statistics fixed at 60 so macOS's 30 Hz power-saving pacing never starts) |
+| `env.txt` | Keeps pacing statistics at 60 fps and disables the unsafe attachment-store optimization |
 
 ## Split-screen performance on 1.8.0
 
-The launcher enables Performance mode, Fast render passes and threaded encoding. The following command also enables the experimental memory and submission settings for a single run from the project root.
+The Mac app and `./switch2mac.py run` use the **(recommended)** settings below. Open the in-game settings with **2**. The app keeps saved preferences through updates. Hold Option at launch and choose **Reset** and **Play** to restore the current defaults. Raw runs skip saved preferences.
+
+To check the effective raw settings or try one change for a single run, use these commands from the project root.
 
 ```bash
-./switch2mac.py run DM_FPS=60 DM_PRESENT_UPSCALE=metalfx \
-  DM_NVN_TBDR=1 DM_NVN_TBDR_OFF=store DM_NVN_SKIP_FS=83ea368cd702b9de,b655102c70882fe9 \
-  DM_MEM_MAP_LIMIT=1 DM_NVN_PKG_WALL=1 DM_NVN_PKG_EVICT=4 \
-  DM_SPARSE_CHUNK_MB=8 DM_SPARSE_DRAIN=1 DM_SPARSE_RT=1 \
-  DM_NVN_ENC_THREAD=1 DM_NVN_ASYNC_SUBMIT=0 DM_NVN_SDX_CACHE=1 DM_NVN_CBUF_CACHE=1
+./switch2mac.py run --print
+./switch2mac.py run DM_SPARSE_RT=0
 ```
 
 In a 50-minute four-player VS test on an M4 Pro with 24 GB, the development build averaged 30.6 fps. The process peaked at 13.42 GiB and ended at 13.09 GiB. System swap usage increased by 4.7 GiB. The last three five-minute windows averaged about 13 GiB each. Course selection and memory pressure from other apps affect these results.
 
 | Setting | Effect | To revert |
 |---|---|---|
+| `DM_PRESENT_UPSCALE=metalfx` | Scale the image with MetalFX | `off` |
+| `DM_FULLSCREEN_STYLE=auto` | Use borderless fullscreen on variable refresh rate screens and native fullscreen on fixed-rate screens | `native` or `borderless` |
+| `DM_PRESENT_LATENCY_BY_SCREEN=1` | Reduce native fullscreen latency on fixed-rate displays | `0` |
+| `DM_NVN_SKIP_FS=83ea368cd702b9de,b655102c70882fe9` | Skip one reflection update on both versions | `none` |
+| `DM_NVN_TBDR=1` | Merge render passes. Keep `DM_NVN_TBDR_OFF=store` for correct kart rendering | `0` |
+| `DM_NVN_ENC_THREAD=1` | Encode Metal commands on a separate thread | `0` |
 | `DM_MEM_MAP_LIMIT=1` | Count alias mappings against the guest memory budget | `0` |
 | `DM_NVN_PKG_WALL=1 DM_NVN_PKG_EVICT=4` | Reclaim idle packaged texture copies after four seconds of elapsed time | Set WALL to `0` and EVICT to `60` for frame-based aging, or EVICT to `0` to disable eviction |
 | `DM_SPARSE_CHUNK_MB=8` | Grow sparse heaps in smaller increments | `0` |
 | `DM_SPARSE_DRAIN=1` | Check for retired sparse textures on submission even if uploads have stopped | `0` |
 | `DM_SPARSE_RT=1` | Keep eligible render targets sparse with separate writable tiles | `0` |
 | `DM_NVN_SDX_CACHE=1 DM_NVN_CBUF_CACHE=1` | Cache shader binding slots and uniform buffer address translations | Set either to `0` independently |
+| `DM_PAD_HOLD=1` | Keep disconnected players in the game with neutral input | `0` |
+| `DM_PAD_COMPACT=1` | Assign replacement controllers to the lowest free slot after checking for a reconnect | `0` |
+| `DM_RUMBLE_GAIN=3.0 DM_RUMBLE_FLOOR=0.25` | Amplify rumble and make quiet effects perceptible on supported controllers | Set gain to `1.0` and floor to `0`, or use `DM_RUMBLE=0` to silence rumble |
 
-For diagnostics, `DM_NVN_MEM_LIFE=1` logs pool lifetimes, delayed releases and texture memory. If the picture changes, try `DM_SPARSE_RT=0` first.
+Joy-Con pairs stay together. Toggle **Split Joy-Con pair** in Controls to use the halves as two players immediately (`DM_JOYCON_SPLIT=1`). Each half has separate rumble and no motion input. Turn it off to rejoin the pair.
+
+`DM_NVN_ASYNC_SUBMIT` and diagnostics stay off. For diagnostics, `DM_NVN_MEM_LIFE=1` logs pool lifetimes, delayed releases and texture memory. If the picture changes, try `DM_SPARSE_RT=0` first.
 
 ## Known issues
 
 - **Lamp lights shine through walls at night** (local-light shadows are ignored). Not investigated yet.
 - **Not a locked 60**: about 58 fps in races. The game's own frame-rate controller switches to 30 fps pacing whenever a frame takes longer than 16.7 ms, so heavy moments feel uneven.
 - **Performance mode** skips the update of one environment-reflection chain (pixel shader `83ea368cd702b9de` in 1.0.0, `b655102c70882fe9` in 1.8.0; in split screen it runs once per player, ~4 ms a frame on the Mac for reasons not found yet). No visible difference was seen in play; turn it off in the settings for full reflections.
-- **Fast render passes** (`DM_NVN_TBDR=1`, on by default): merges render passes and attaches depth / stencil only where needed. The part that decides an attachment need not be stored stays off (`env.txt`: `DM_NVN_TBDR_OFF=store`): it misses readers through bindless textures and left karts transparent with white glows on the title screen. 2-player split screen, both players driving, 12 minutes each on an M4 Pro (24 GB): GPU 18.2 → 9.2 ms, 40 → 59.8 fps. 4-player: GPU 25-32 → 14 ms, then about 30 fps, limited by the CPU (about 10,000 draws a frame, 17.6 ms to submit) and, after about 10 minutes, by memory.
-- **Unused texture copies** are released after 3,600 frames by default and uploaded again on demand. This takes two minutes at 30 fps. Use `DM_NVN_PKG_WALL=1` for elapsed seconds.
+- **Split screen**. Fast render passes improved the two-player result from 40 to 59.8 fps in a 12-minute test. Three players averaged 30.4 fps with a fourth spectator view in a shorter test. Heavy four-player courses still take more than 16.7 ms per frame on the CPU and GPU.
+- **Attachment stores**. Keep `DM_NVN_TBDR_OFF=store` in `env.txt`. The store optimization misses some bindless texture reads and leaves transparent karts with glowing outlines on the title screen.
 - **Vegetation** can disappear and reappear while driving. This predates the split-screen optimizations.
 - **Shadows / detail in the distance** can flicker when driving fast (may be the game's own detail switching).
-- **Memory**: 13-16 GB typical, peaks up to ~18 GB in long free-roam sessions.
+- **Memory** can still exceed 12 GiB. Older builds reached about 18 GB in extended free roam. The long test above covers four-player VS racing.
 - **First start** shows a progress screen while the shared pipeline list (~12,000 entries) is built; a place the list lacks can still stutter once.
 - **First start after each install** waits 1-3 minutes for macOS's scan of the app.
 - Only the US English language list is offered (the dump has no control data).

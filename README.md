@@ -6,10 +6,10 @@ switch2mac is a fork of [nxnative](https://github.com/seedds/nxnative), carried 
 
 **Mario Kart World 1.0.0** is the first game built and tuned this way. The kit is laid out for more: each game is a folder under [`games/`](games), and [docs/porting.md](docs/porting.md) explains how to bring up the next one, with everything learned so far. You can follow it yourself in Terminal, or hand it to an AI coding assistant ([AGENTS.md](AGENTS.md)).
 
-| Game | Version | Status | On an M1 Max |
+| Game | Version | Status | Measured performance |
 |---|---|---|---|
-| Mario Kart World | 1.0.0 | Plays start to finish: menus, Grand Prix, free roam, traffic, movies | ~58 fps in races (Performance mode), 2560x1440 |
-| Mario Kart World | 1.8.0 | Title, menus and a full race tested | 60 fps in races (Performance mode, M4 Pro), 2560x1440 |
+| Mario Kart World | 1.0.0 | Plays start to finish: menus, Grand Prix, free roam, traffic, movies | ~58 fps in races (Performance mode, M1 Max), 2560x1440 |
+| Mario Kart World | 1.8.0 | Title, menus and one to four players tested | M4 Pro at 2560×1440, about 60 fps for one or two players and 30 fps for three or four |
 | Mario Kart World | other updates | **Untested** | — |
 | Your game? | | [docs/porting.md](docs/porting.md) | |
 
@@ -21,7 +21,7 @@ switch2mac is a fork of [nxnative](https://github.com/seedds/nxnative), carried 
 
 - Opens straight into the game, windowed or full screen.
 - **Key 1**: the performance overlay (top right). Compact (FPS + resolution) → detailed (30-second FPS graph, GPU time, frame time, CPU, memory, the game's frame pacing) → off.
-- **Key 2**: the settings panel (Esc closes it). Display, Performance and Controls; the overlay and full screen change at once, the rest at the next launch.
+- **Key 2** opens the settings panel. Esc closes it. The overlay, display mode and Joy-Con split change immediately. Other changes apply on restart.
 - Controllers (Xbox, PlayStation, Switch Pro and others macOS recognises) and the keyboard.
 - Saves in `~/Library/Application Support/nxnative/0400C3F00006E000/save`, the log in `~/Library/Logs/nxnative/0400C3F00006E000.log`.
 
@@ -87,16 +87,24 @@ If something still looks missing after a while (a shader the list does not cover
 
 ## Settings (key 2)
 
+The settings marked **(recommended)** are active on a fresh install. Saved choices and explicit environment overrides take priority. To restore the defaults, hold Option while launching the app, then choose **Reset** and **Play**.
+
 | Setting | Default | What it does |
 |---|---|---|
-| Performance overlay | Compact | Same as key 1 |
-| Display mode | Window | Window or full screen |
-| Console mode | Docked | What the game is told |
-| Upscaling | Standard | MetalFX for the final picture on large screens |
-| Performance mode | On | Skips one environment-reflection update (~4 ms a frame); off = full reflections, a few fps lower |
-| Encode thread | On | Encodes GPU work on its own thread (~10 fps) |
-| Frame buffering, Metal 4 pipelines, Pipeline prebuild | tested defaults | Advanced |
-| Rumble, strength, cutoff | On | Controller rumble |
+| Performance overlay | Compact | Press 1 to cycle through compact, detailed and off |
+| Display mode | Window | Fullscreen automatically uses native mode on fixed-rate displays and borderless mode on variable refresh rate displays |
+| Console mode | Docked | Selects the console mode reported to the game |
+| Upscaling | MetalFX | Scales the output to the display |
+| Performance mode | On | Skips one reflection update. Turn off for full reflections |
+| Fast render passes and encode thread | On | Combines GPU work and encodes commands on a separate thread |
+| Shader and buffer caches | On | Reduces repeated CPU work when drawing |
+| Memory budget and sparse textures | On | Accounts for mapped pages and reduces unused graphics memory |
+| Release idle textures | 4 seconds | Reloads copies on demand |
+| Keep players connected and reuse player slots | On | Keeps the race going through a disconnect and lets a replacement take an available slot |
+| Split Joy-Con pair | Off | Switch on for two players with independent rumble. Hold each half sideways. Motion controls are unavailable while split |
+| Game rumble | On | Strength 300%, cutoff 0%, minimum 25% on supported controllers |
+
+In a 50-minute four-player VS test on a 24 GB M4 Pro, the game averaged **30.6 fps** and peaked at **13.42 GiB**. System swap usage still increased. See [measurements and individual off switches](games/mario-kart-world/README.md#split-screen-performance-on-180).
 
 ## Controls
 
