@@ -376,7 +376,7 @@ static double footprint_gb(void) { task_vm_info_data_t vi; mach_msg_type_number_
 }
 @end
 // Settings panel (key 2, Esc closes): the app's settings list (Resources/dm/launcher.json, the same rows the launcher window has) over the game, dark cards as in the launcher.
-// A change is saved where the launcher reads it (launcher.<VAR> in the app's preferences, removed at the default) for the next start; the overlay and fullscreen apply at once.
+// The launcher reads launcher.<VAR> in app preferences on the next start. The overlay, fullscreen and Joy-Con split apply at once.
 // While it is open the keyboard and mouse do not reach the game
 static NSUserDefaults *settings_store(void) {
     NSString *bid = NSBundle.mainBundle.bundleIdentifier ?: @"";
@@ -384,20 +384,29 @@ static NSUserDefaults *settings_store(void) {
 }
 static NSColor *ui_accent(void) { return [NSColor colorWithCalibratedRed:80/255.0 green:1 blue:120/255.0 alpha:1]; }
 @interface DmPanelRow : NSObject
-@property(copy) NSDictionary *s; @property(strong) NSTextField *note;
+@property(copy) NSDictionary *s; @property(strong) NSTextField *note, *title;
 @end
 @implementation DmPanelRow @end
 @interface DmPanel : NSView
 @property(strong) NSMutableArray<DmPanelRow *> *rows;
 @end
 static DmPanel *g_panel;
+static NSMutableDictionary<NSString *, NSString *> *g_pending_settings;   // main thread, includes edits made since launch
 static void overlay_set(int mode);
 @implementation DmPanel
 static NSTextField *panel_label(NSString *t, CGFloat size, NSFontWeight w, NSColor *c) {
     NSTextField *l = [NSTextField wrappingLabelWithString:t]; l.font = [NSFont systemFontOfSize:size weight:w]; l.textColor = c; l.drawsBackground = NO; return l;
 }
 static NSString *setting_value(NSDictionary *s) {
-    const char *e = getenv([s[@"env"] UTF8String]); return e ? @(e) : s[@"default"];
+    NSString *env = s[@"env"];
+    if ([env isEqual:@"DM_FULLSCREEN"]) return front_window_full() ? @"1" : @"0";
+    if ([env isEqual:@"DM_OVERLAY"]) return g_ov_mode == 1 ? @"compact" : g_ov_mode == 2 ? @"detailed" : @"off";
+    if ([env isEqual:@"DM_JOYCON_SPLIT"]) return g_jc_split ? @"1" : @"0";
+    if (g_pending_settings[env]) return g_pending_settings[env];
+    const char *e = getenv(env.UTF8String); return e ? @(e) : s[@"default"];
+}
+static NSString *slider_title(NSDictionary *s, double value) {
+    return [NSString stringWithFormat:@"%@ · %.0f%%", s[@"label"], value * 100];
 }
 - (instancetype)initWithFrame:(NSRect)r {
     if (!(self = [super initWithFrame:r])) return nil;
@@ -411,7 +420,8 @@ static NSString *setting_value(NSDictionary *s) {
     NSStackView *st = [NSStackView stackViewWithViews:@[]]; st.orientation = NSUserInterfaceLayoutOrientationVertical; st.alignment = NSLayoutAttributeLeading; st.spacing = 8;
     st.edgeInsets = NSEdgeInsetsMake(18, 20, 18, 20);
     NSTextField *title = panel_label(@"Settings", 20, NSFontWeightBold, NSColor.whiteColor);
-    NSTextField *sub = panel_label(@"2 or Esc closes · the overlay and display mode change at once, the rest at the next launch", 11, NSFontWeightMedium, ui_accent());
+    NSTextField *sub = panel_label(@"2 or Esc closes · Overlay, display mode and Joy-Con split apply immediately. Other changes apply on restart.", 11, NSFontWeightMedium, ui_accent());
+    [sub.widthAnchor constraintLessThanOrEqualToConstant:r.size.width - 56].active = YES;
     [st addArrangedSubview:title]; [st addArrangedSubview:sub];
     NSString *sec = nil;
     for (NSDictionary *s in list) {
@@ -437,12 +447,13 @@ static NSString *setting_value(NSDictionary *s) {
     NSView *c = [NSView new]; c.wantsLayer = YES; c.layer.backgroundColor = [NSColor colorWithWhite:1 alpha:0.06].CGColor; c.layer.cornerRadius = 9;
     c.layer.borderWidth = 1; c.layer.borderColor = [NSColor colorWithWhite:1 alpha:0.12].CGColor; c.translatesAutoresizingMaskIntoConstraints = NO;
     NSTextField *l = panel_label(s[@"label"], 13, NSFontWeightSemibold, NSColor.whiteColor);
-    DmPanelRow *row = [DmPanelRow new]; row.s = s; [self.rows addObject:row];
+    DmPanelRow *row = [DmPanelRow new]; row.s = s; row.title = l; [self.rows addObject:row];
     NSString *v = setting_value(s); NSControl *ctl;
     if ([s[@"kind"] isEqual:@"choice"]) {
         NSPopUpButton *p = [NSPopUpButton new]; for (NSArray *o in s[@"options"]) { [p addItemWithTitle:o[1]]; p.lastItem.representedObject = o[0]; if ([o[0] isEqual:v]) [p selectItem:p.lastItem]; }
         ctl = p;
     } else if ([s[@"kind"] isEqual:@"range"]) {
+        l.stringValue = slider_title(s, v.doubleValue);
         NSSlider *sl = [NSSlider sliderWithValue:v.doubleValue minValue:[s[@"min"] doubleValue] maxValue:[s[@"max"] doubleValue] target:nil action:nil]; sl.continuous = NO;
         [sl.widthAnchor constraintEqualToConstant:150].active = YES; ctl = sl;
     } else { NSSwitch *w = [NSSwitch new]; w.state = [v isEqual:s[@"on"] ?: @"1"] ? NSControlStateValueOn : NSControlStateValueOff; ctl = w; }
@@ -461,11 +472,19 @@ static NSString *setting_value(NSDictionary *s) {
     return c;
 }
 - (void)changed:(NSControl *)ctl {
-    NSDictionary *s = self.rows[(NSUInteger)ctl.tag].s; NSString *v;
+    DmPanelRow *row = self.rows[(NSUInteger)ctl.tag];
+    NSDictionary *s = row.s; NSString *v;
     if ([ctl isKindOfClass:NSPopUpButton.class]) v = ((NSPopUpButton *)ctl).selectedItem.representedObject;
-    else if ([ctl isKindOfClass:NSSlider.class]) v = [NSString stringWithFormat:@"%.2f", ctl.doubleValue];
+    else if ([ctl isKindOfClass:NSSlider.class]) {
+        double step = [s[@"step"] doubleValue], lo = [s[@"min"] doubleValue];
+        if (step > 0) ctl.doubleValue = lo + round((ctl.doubleValue - lo) / step) * step;
+        row.title.stringValue = slider_title(s, ctl.doubleValue);
+        v = fabs(ctl.doubleValue - [s[@"default"] doubleValue]) < 1e-6 ? s[@"default"] : [NSString stringWithFormat:@"%.2f", ctl.doubleValue];
+    }
     else v = ((NSSwitch *)ctl).state == NSControlStateValueOn ? (s[@"on"] ?: @"1") : (s[@"off"] ?: @"0");
     NSString *env = s[@"env"]; NSUserDefaults *u = settings_store(); NSString *key = [@"launcher." stringByAppendingString:env];
+    if (!g_pending_settings) g_pending_settings = [NSMutableDictionary new];
+    g_pending_settings[env] = v;
     if ([v isEqual:s[@"default"]]) [u removeObjectForKey:key]; else [u setObject:v forKey:key];
     LOG("front end: setting %s = %s (%s)", env.UTF8String, v.UTF8String, u ? "saved for the next launch" : "not saved: no app preferences");
     if ([env isEqual:@"DM_JOYCON_SPLIT"] && !g_merge) { jc_set([v isEqual:@"1"]); pads_changed(nil); }   // at once, not only from the next launch
