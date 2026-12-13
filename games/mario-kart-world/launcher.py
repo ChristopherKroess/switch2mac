@@ -14,14 +14,23 @@ overlay = {'env': 'DM_OVERLAY', 'kind': 'choice', 'section': 'Game', 'label': 'P
            'default': 'compact', 'level': 'basic', 'options': [['compact', 'Compact'], ['detailed', 'Detailed'], ['off', 'Off']]}
 enc = rows['DM_NVN_ENC_THREAD']
 enc.update(default='1', note='Encodes GPU work on its own thread. Off: about 10 fps slower.')
+# The reflection filter's pixel shader: 83ea368cd702b9de in 1.0.0, b655102c70882fe9 in 1.8.0 (same 64x64 → 2x2 cube-mip chain, one draw a level; ~2.5 ms of GPU per player
+# and frame on an M4 Pro). Both are listed, so the setting works on either version; 2-player split screen on 1.8.0: 37-47 fps with 83ea only, 53-58 with both
+PERF_KEYS = '83ea368cd702b9de,b655102c70882fe9'
 perf = {'env': 'DM_NVN_SKIP_FS', 'kind': 'toggle', 'section': 'Performance', 'label': 'Performance mode',
-        'note': 'Skips one environment-reflection update (about +7 fps, near 60). Off: every reflection updated each frame.',
-        'default': '83ea368cd702b9de', 'level': 'basic', 'on': '83ea368cd702b9de', 'off': 'none'}
+        'note': 'Skips one environment-reflection update (about +7 fps, near 60; more in split screen). Off: every reflection updated each frame.',
+        'default': PERF_KEYS, 'level': 'basic', 'on': PERF_KEYS, 'off': 'none'}
+# TBDR render-pass optimizations (nvn_mtl.m tbdr_on: merging passes, attaching depth / stencil only where needed, deferred and hoisted passes), without the store decision
+# (env.txt DM_NVN_TBDR_OFF=store: it misses readers through bindless textures and leaves karts transparent with white glows on the title screen). 2-player split screen,
+# both players driving, 12 minutes each on an M4 Pro: GPU p50 18.2 → 9.2 ms, 40 → 59.8 fps
+tbdr = {'env': 'DM_NVN_TBDR', 'kind': 'toggle', 'section': 'Performance', 'label': 'Fast render passes',
+        'note': 'Merges render passes and skips loads the picture does not need (2-player: 40 → 60 fps). Off: every pass as the game issues it.',
+        'default': '1', 'level': 'basic', 'on': '1', 'off': '0'}
 order = []
 for s in d['settings']:
     if s['env'] == 'DM_METAL_HUD': continue
     if s['env'] == 'DM_FULLSCREEN': order += [s, overlay]; continue
-    if s['env'] == 'DM_PRESENT_SNAP': order.append(perf)
+    if s['env'] == 'DM_PRESENT_SNAP': order += [perf, tbdr]
     order.append(s)
 d['settings'] = [s for s in order if s['section'] != 'Controls'] + [s for s in order if s['section'] == 'Controls']   # tabs: Display, Performance, Controls
 open(out, 'w', encoding='utf-8').write(json.dumps(d, indent=1, ensure_ascii=False) + '\n')
