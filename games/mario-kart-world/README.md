@@ -4,8 +4,8 @@ Title ID `0400C3F00006E000`. Profile: [`nxnative/dm/games/0400C3F00006E000`](../
 
 | Version | Title version | Status |
 |---|---|---|
-| 1.0.0 | 0 | Tested on an M1 Max (64 GB, macOS 26): title, menus, Grand Prix, free roam, traffic and movies; ~58 fps in races with Performance mode on, 2560x1440 |
-| 1.8.0 | 917504 | Tested on an M4 Pro (24 GB, macOS 27) in menus and one to four player races at 2560×1440. Modules `main subsdk0 subsdk1 sdk` include nnEcli in subsdk1. The game uses its allocator. The first race saves 20 new runtime shaders for `refresh` and `install`. |
+| **1.8.0 · recommended** | 917504 | Tested on an M4 Pro (24 GB, macOS 27) in menus and one to four player races at 2560×1440. Modules `main subsdk0 subsdk1 sdk` include nnEcli in subsdk1. The game uses its allocator. The first race saves 20 new runtime shaders for `refresh` and `install`. |
+| 1.0.0 · legacy | 0 | Earlier M1 Max testing covered menus, Grand Prix, free roam, traffic and movies. The profile still recognizes this build. The current fork has not been retested on it. |
 | other updates | — | **Untested**, not in the profile |
 
 ## Files here
@@ -32,6 +32,9 @@ In a 50-minute four-player VS test on an M4 Pro with 24 GB, the development buil
 
 | Setting | Effect | To revert |
 |---|---|---|
+| `DM_FULLSCREEN=1` | Start in fullscreen on the selected display | `0` |
+| `DM_NVN_NX2_SCENERY=1` | Reset the scenery count before building the list of nearby objects | `0` |
+| `DM_NVN_NX2_RANGE_SIZE=1` | Keep scenery draw ranges separate from the shared counter | `0` |
 | `DM_PRESENT_UPSCALE=metalfx` | Scale the image with MetalFX | `off` |
 | `DM_FULLSCREEN_STYLE=auto` | Use borderless fullscreen on variable refresh rate screens and native fullscreen on fixed-rate screens | `native` or `borderless` |
 | `DM_PRESENT_LATENCY_BY_SCREEN=1` | Reduce native fullscreen latency on fixed-rate displays | `0` |
@@ -50,7 +53,7 @@ In a 50-minute four-player VS test on an M4 Pro with 24 GB, the development buil
 
 Joy-Con pairs stay together. Toggle **Split Joy-Con pair** in Controls to use the halves as two players immediately (`DM_JOYCON_SPLIT=1`). Each half has separate rumble and no motion input. Turn it off to rejoin the pair.
 
-`DM_NVN_ASYNC_SUBMIT` and diagnostics stay off. For diagnostics, `DM_NVN_MEM_LIFE=1` logs pool lifetimes, delayed releases and texture memory. If the picture changes, try `DM_SPARSE_RT=0` first.
+Set `DM_SETTINGS_GROUPS=0` to show all options without expanding groups. **Testing & diagnostics** offers memory logging, background input testing (`DM_FOCUS_IGNORE`) and scripted controller slots (`DM_TEST_PLAYERS`). The testing options and `DM_NVN_ASYNC_SUBMIT` default to off. For diagnostics, `DM_NVN_MEM_LIFE=1` logs pool lifetimes, delayed releases and texture memory. If the picture changes, try `DM_SPARSE_RT=0` first.
 
 ## Known issues
 
@@ -59,7 +62,7 @@ Joy-Con pairs stay together. Toggle **Split Joy-Con pair** in Controls to use th
 - **Performance mode** skips the update of one environment-reflection chain (pixel shader `83ea368cd702b9de` in 1.0.0, `b655102c70882fe9` in 1.8.0; in split screen it runs once per player, ~4 ms a frame on the Mac for reasons not found yet). No visible difference was seen in play; turn it off in the settings for full reflections.
 - **Split screen**. Fast render passes improved the two-player result from 40 to 59.8 fps in a 12-minute test. Three players averaged 30.4 fps with a fourth spectator view in a shorter test. Heavy four-player courses still take more than 16.7 ms per frame on the CPU and GPU.
 - **Attachment stores**. Keep `DM_NVN_TBDR_OFF=store` in `env.txt`. The store optimization misses some bindless texture reads and leaves transparent karts with glowing outlines on the title screen.
-- **Vegetation** can disappear and reappear while driving. This predates the split-screen optimizations.
+- **Vegetation** passed a visual check with both fixes enabled on 1.8.0. In two-player testing on Moo Moo Meadows, drops of ten or more scenery instances in a frame fell from 56 to zero across both views over 6,000 frames. Three and four players still need a visual check with these fixes.
 - **Shadows / detail in the distance** can flicker when driving fast (may be the game's own detail switching).
 - **Memory** can still exceed 12 GiB. Older builds reached about 18 GB in extended free roam. The long test above covers four-player VS racing.
 - **First start** shows a progress screen while the shared pipeline list (~12,000 entries) is built; a place the list lacks can still stutter once.
@@ -68,19 +71,19 @@ Joy-Con pairs stay together. Toggle **Split Joy-Con pair** in Controls to use th
 
 ## Other versions
 
-The profile's `game.tsv` names version 1.0.0 by the build IDs of its modules (first 16 bytes each):
+The profile already includes 1.8.0 and 1.0.0. Neither needs manual changes. For reference, the legacy entry identifies each module using the first 16 bytes of its build ID.
 
 ```
 build	v0	1.0.0	main=9e244438c3d8ef1c703a6a85ef99c4f0	subsdk0=d39a7a3d44530bb61b35690e5b0383d5	sdk=90ebba182862b9ecdc21fcb87b999012
 ```
 
-An update has other build IDs, and from 1.8.0 on also a `subsdk1` module and a newer SDK. To try one:
+For contributors investigating a different, unsupported update, check its build IDs and modules first.
 
 1. Pack the update's own `exefs/` and `romfs/` (an update dump's RomFS is the full patched tree) as the dump folder.
 2. Add a `build` line for it in `game.tsv` (the IDs are printed when `build` stops) and the modules in its `modules` line, then run `build` again.
 3. Expect differences: the update may move functions the rewriter patches, and the original 1.8.0 patch series found the movie player changed (1.8.0 decodes through `movie::VideoDecoder`, 1.0.0 through `nn::codec`; both are handled in `nxnative/dm/host`).
 
-Please report what happens (log + screenshots, no game files). Mark such builds as untested.
+Report results with a short description and redacted diagnostics only. Mark such builds as untested.
 
 1.8.0 re-laid out `Shader/Drive.Nin_Ounce_NVN2.release.sarc.zs`, so `runtime_shaders.tsv` has a second row for each of its run-time shaders; `build` takes the row whose bytes match the key.
 

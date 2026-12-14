@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-14
+
+- Make Mario Kart World **1.8.0** the recommended profile. Retain the 1.0.0 build IDs and detect the version when repacking older workspaces.
+- Fix disappearing vegetation by resetting the scenery counter before parallel work and correcting indirect draw ranges.
+- Start fullscreen with automatic display selection. Group advanced controls, graphics settings and test tools in both settings panels.
+- Enable the tested memory, rendering and controller defaults. Keep Joy-Con pairs together until the player chooses to split them.
+- Publish [split-screen measurements](README.md#performance) with hardware details and test durations.
+
 ## 2026-12-09
 
 - Mario Kart World **1.8.0** (title version 917504): build line and module list in the profile; title, menus and a full race tested (60 fps on an M4 Pro). One profile builds 1.0.0 and 1.8.0: `modules` is the union, a subsdk the dump lacks is skipped by `build` and by the host.

@@ -1,149 +1,127 @@
-# switch2mac
+# switch2mac · Mario Kart World on Apple silicon
 
-Native Mac builds of Nintendo Switch 2 games on Apple silicon, made from **your own dump** on your own Mac.
+**Build a native Mac app from your own copy of Mario Kart World 1.8.0.** Double-click to play, connect up to four controllers and race on the same screen. The game’s ARM64 code runs directly on Apple silicon, with graphics translated to Metal.
 
-switch2mac is a fork of [nxnative](https://github.com/seedds/nxnative), carried forward for Switch 2: NVN2 graphics on Metal, Switch 2 mesh and task shaders, movies, many shader translator fixes, and the performance work that took the first game from 20 to about 58 fps. It is not an emulator: the game's own ARM64 code runs directly on the Mac, rewritten so its system calls land in a native runtime, and every shader is translated to Metal ahead of time.
+[Quick start](#quick-start) · [Performance](#performance) · [Controls](#controls-and-settings) · [Compatibility](#compatibility) · [Changelog](CHANGELOG.md)
 
-**Mario Kart World 1.0.0** is the first game built and tuned this way. The kit is laid out for more: each game is a folder under [`games/`](games), and [docs/porting.md](docs/porting.md) explains how to bring up the next one, with everything learned so far. You can follow it yourself in Terminal, or hand it to an AI coding assistant ([AGENTS.md](AGENTS.md)).
+> Independent, unofficial project. Bring your own lawfully obtained, extracted game files. This repository provides build tools and source code. It does not supply the game, keys or a downloadable game app. [Read the usage and rights notes](LEGAL.md).
 
-| Game | Version | Status | Measured performance |
-|---|---|---|---|
-| Mario Kart World | 1.0.0 | Plays start to finish: menus, Grand Prix, free roam, traffic, movies | ~58 fps in races (Performance mode, M1 Max), 2560x1440 |
-| Mario Kart World | 1.8.0 | Title, menus and one to four players tested | M4 Pro at 2560×1440, about 60 fps for one or two players and 30 fps for three or four |
-| Mario Kart World | other updates | **Untested** | — |
-| Your game? | | [docs/porting.md](docs/porting.md) | |
+## Why this fork
 
-> This repository holds no game content. You need a dump of a game you own; what the build makes from it must not be shared. See [LEGAL.md](LEGAL.md).
+- **Split screen comes first.** On an M4 Pro, two-player racing went from 40.1 to 59.8 fps in comparable 12-minute tests. Four-player VS averaged 30.6 fps over 50 minutes.
+- **Fullscreen chooses the right mode for the display.** The app starts borderless on ProMotion and uses native macOS fullscreen on fixed-rate monitors. Switch back to a window whenever you like.
+- **Trees stay in view.** This fork fixes two GPU timing issues that could make groups of plants disappear. The fix passed a visual check on 1.8.0.
+- **Controllers can drop out and reconnect.** A Joy-Con pair stays together by default. Split it into two players in the game settings, with separate rumble for each half.
+- **Six everyday controls.** Change the display, overlay, performance mode, Joy-Con split, rumble and rumble strength. Advanced tuning and test tools stay tucked away until needed.
 
-## What you get (Mario Kart World)
+## Quick start
 
-`Mario Kart World.app`: a normal, double-clickable Mac app that carries everything it needs (it keeps working after you delete the build folder).
+### Before you build
 
-- Opens straight into the game, windowed or full screen.
-- **Key 1**: the performance overlay (top right). Compact (FPS + resolution) → detailed (30-second FPS graph, GPU time, frame time, CPU, memory, the game's frame pacing) → off.
-- **Key 2** opens the settings panel. Esc closes it. The overlay, display mode and Joy-Con split change immediately. Other changes apply on restart.
-- Controllers (Xbox, PlayStation, Switch Pro and others macOS recognises) and the keyboard.
-- Saves in `~/Library/Application Support/nxnative/0400C3F00006E000/save`, the log in `~/Library/Logs/nxnative/0400C3F00006E000.log`.
+| You need | Details |
+|---|---|
+| Mac | Apple silicon, macOS 26.6 or later. We tested 1.8.0 on an M4 Pro with 24 GB of unified memory. |
+| Tools | Xcode and its command line tools, the Metal Toolchain in Xcode → Settings → Components, [Python 3.12+](https://www.python.org/downloads/macos/) and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) |
+| Storage | Allow about 50 GB free during the build. The game image alone is about 22 GB. |
+| Game | Your own extracted **1.8.0** folder containing matching `exefs/` and `romfs/` directories from that update. The build also recognizes a `base/` directory containing both. |
 
-## What you need
+### Build and play
 
-- A Mac with Apple silicon and **macOS 26.6 or later** (older versions refuse to open the app; tested: M1 Max, 64 GB, macOS 26.6). The game uses about 13-16 GB of memory.
-- **Xcode** with the Metal toolchain (Xcode → Settings → Components), and its command line tools.
-- **.NET 10 SDK** ([dot.net](https://dot.net)): the shader translator runs on it.
-- **Python 3.12 or newer** (python.org or Homebrew).
-- About 50 GB free disk space during the build (the game image is 22 GB; on the same APFS disk the app shares it instead of copying it).
-- Your dump of Mario Kart World 1.0.0 or 1.8.0 (for 1.8.0, the update's own `exefs/` and `romfs/`): a folder with `exefs/` (main, main.npdm, sdk, subsdk0, rtld) and `romfs/`, or `base/exefs` and `base/romfs`. Already extracted, as dump tools write it: switch2mac needs no keys and decrypts nothing.
-
-## Build it
+Run these commands in Terminal. Replace the example path with the folder containing both game directories.
 
 ```bash
-git clone https://github.com/azmasm/switch2mac.git
-```
-
-```bash
+git clone https://github.com/ChristopherKroess/switch2mac.git
 cd switch2mac
-```
-
-```bash
 ./switch2mac.py setup
 ```
 
-```bash
-./switch2mac.py build "/path/to/your/dump"
-```
+Check the output for missing tools before building. The first shader compilation can take 10–20 minutes and use all CPU cores.
 
 ```bash
-./switch2mac.py install
+./switch2mac.py build "/path/to/your/extracted-game" && ./switch2mac.py install
 ```
 
-`setup` makes a Python environment in `.venv` and checks Xcode, Metal and .NET. `build` does everything else, writing only into `./work`:
+1. Open **Applications → Mario Kart World**. Installation replaces an earlier copy. The first macOS scan can take 1–3 minutes without a window or Dock icon. Launch once and wait for the pipeline preparation screen.
+2. For local multiplayer, connect your controllers in macOS, then choose **Multiplayer** in the game. Press **2** to adjust settings.
 
-1. **Game files**: the code modules and one RomFS image (dump-tool leftovers such as `.listing` files are left out).
-2. **Code**: rewrites the game's modules so they run on the Mac.
-3. **Shaders**: takes the shaders from the game's archives and the ones it builds at run time from the dump, lowers them, translates them to Metal and compiles them. The long step: 10-20 minutes the first time, using every core.
-4. **Host** (the native runtime) and **app**.
+The app is locally signed and has not been notarized. Game files and build outputs stay on your Mac. Keep the finished app and the entire `work/` folder private.
 
-`install` moves the app to `/Applications`, replacing an older one.
+## Performance
 
-### The first start waits
+![Four-player VS Race on an M4 Pro over 50 minutes. Mean frame rate was 30.6 fps. Memory footprint rose from 11.4 GiB to 13.1 GiB and levelled off near the end.](docs/split-screen.svg)
 
-After every install macOS scans the new 22 GB app before it lets it run: **1-3 minutes with no window and no Dock icon**. Wait; do not open it a second time. Later starts are immediate. The app is signed ad hoc (not notarized), so the very first time macOS may ask: right-click the app → Open.
+Measurements for **1.8.0 at 2560 × 1440** on an M4 Pro with 24 GB, macOS 27 and performance mode enabled. These are separate runs with different courses.
 
-### First start: a short "preparing" screen
+| Players | Mean fps | Test |
+|---|---:|---|
+| 1 | 59.5 | Short single-player time trial |
+| 2 | 59.8 | 6,000 frames on Moo Moo Meadows with both vegetation fixes |
+| 3 | 30.4 | Four minutes, including the fourth spectator view |
+| 4 | 30.6 | 50 minutes of VS racing with all four karts driving |
 
-The first launch is complete: about 320 of the game's shaders (among them all its mesh shaders for roads and ground) are not in its shader archives because the game builds them while it runs, and `build` takes them straight out of your dump (listed in `games/<game>/runtime_shaders.tsv`).
+The chart shows 304 consecutive 300-frame samples, including course changes. The four-player process peaked at **13.42 GiB** according to macOS. System swap usage still rose by about 4.7 GiB. Three- and four-player benchmarks predate the vegetation fixes. Results vary by course, display and available memory. [Test details, limitations and individual off switches](games/mario-kart-world/README.md#split-screen-performance-on-180)
 
-The repository also carries a **shared pipeline list** (the game profile's `pso_manifest.tsv`): the ~12,000 shaders and Metal pipelines met while playing Grand Prix, free roam and the menus. The app builds them all behind a progress screen before the first frame, once; later starts take about 10 seconds. Without it every new place stutters the first time. Places nobody has recorded yet can still stutter once.
+## Controls and settings
 
-If something still looks missing after a while (a shader the list does not cover, e.g. in a mode not tested), the app saves it; then:
-
-```bash
-./switch2mac.py refresh
-```
-
-```bash
-./switch2mac.py install
-```
-
-## Settings (key 2)
-
-The settings marked **(recommended)** are active on a fresh install. Saved choices and explicit environment overrides take priority. To restore the defaults, hold Option while launching the app, then choose **Reset** and **Play**.
-
-| Setting | Default | What it does |
-|---|---|---|
-| Performance overlay | Compact | Press 1 to cycle through compact, detailed and off |
-| Display mode | Window | Fullscreen automatically uses native mode on fixed-rate displays and borderless mode on variable refresh rate displays |
-| Console mode | Docked | Selects the console mode reported to the game |
-| Upscaling | MetalFX | Scales the output to the display |
-| Performance mode | On | Skips one reflection update. Turn off for full reflections |
-| Fast render passes and encode thread | On | Combines GPU work and encodes commands on a separate thread |
-| Shader and buffer caches | On | Reduces repeated CPU work when drawing |
-| Memory budget and sparse textures | On | Accounts for mapped pages and reduces unused graphics memory |
-| Release idle textures | 4 seconds | Reloads copies on demand |
-| Keep players connected and reuse player slots | On | Keeps the race going through a disconnect and lets a replacement take an available slot |
-| Split Joy-Con pair | Off | Switch on for two players with independent rumble. Hold each half sideways. Motion controls are unavailable while split |
-| Game rumble | On | Strength 300%, cutoff 0%, minimum 25% on supported controllers |
-
-In a 50-minute four-player VS test on a 24 GB M4 Pro, the game averaged **30.6 fps** and peaked at **13.42 GiB**. System swap usage still increased. See [measurements and individual off switches](games/mario-kart-world/README.md#split-screen-performance-on-180).
-
-## Controls
-
-Controllers map by position (right button = A, bottom = B, top = X, left = Y; Nintendo pads by label): on an Xbox pad, B (right) confirms and A (bottom) goes back. Keyboard: WASD left stick, arrow keys D-pad, J K U I = A B X Y, Q E = L R, Z C = ZL ZR, Return = +, Tab = −, F / G stick presses, 1 overlay, 2 settings, ⌃⌘F full screen, ⌘Q quit. The mouse is the touchscreen.
-
-## Other game versions
-
-1.0.0 and 1.8.0 are in the profile (1.8.0 tested less: title, menus and races). `build` checks the dump's build ID and stops on any other version, because the profile ([`nxnative/dm/games/0400C3F00006E000/game.tsv`](nxnative/dm/games/0400C3F00006E000/game.tsv)) names the exact modules and build IDs it rewrites. To try an update, see [games/mario-kart-world/README.md](games/mario-kart-world/README.md#other-versions); expect new problems.
-
-## Problems
-
-- The log: `~/Library/Logs/nxnative/0400C3F00006E000.log` (`.prev.log` is the run before). Lines with `[RED]` are things the runtime does not handle.
-- Stutter in a new place: a pipeline the shared list lacks, built once (then share it: see Contributing). Anything still missing: `refresh` (above).
-- Known issues: [games/mario-kart-world/README.md](games/mario-kart-world/README.md#known-issues).
-- When you report a problem, attach the log and a screenshot, never game files, shader dumps or the app.
-
-## How it works
-
-The runtime is [nxnative](https://github.com/seedds/nxnative): it loads the game's modules into memory, rewrites their system calls and SDK functions into calls to native code (file system, audio, input, threads, time), and implements NVN2, the Switch 2 graphics API, on Metal. Switch 2 shaders (NVIDIA Ampere code) are lowered to Maxwell code by `nx2_lower`, translated by a modified Ryujinx shader translator into Metal Shading Language, and compiled into Metal libraries; Switch 2 mesh and task shaders become Metal object and mesh shaders. The story of getting Mario Kart World from a black screen to 58 fps: [docs/mario-kart-world.md](docs/mario-kart-world.md).
-
-## Repository layout
-
-| Path | What |
+| Action | Key or setting |
 |---|---|
-| `switch2mac.py` | setup, build, run, refresh, install |
-| `games/<game>/` | one folder per game: `game.json` (title ID, name, version), the app's settings (`launcher.py`, `env.txt`), the run-time shader list (`runtime_shaders.tsv`) and notes |
-| `tools/` | the shared pipeline list helper (`pipelines.py`), porting helpers: run-time shader finder, NSO disassembly helper, pass tracer, performance summary |
-| `nxnative/` | the runtime and tools: nxnative with switch2mac's Switch 2 changes (upstream's iOS app sources are kept because the shader tools share them) |
-| `nxnative/dm/games/<title ID>/` | the game profile: build IDs, memory layout, shader tables |
-| `docs/` | [porting.md](docs/porting.md) (bringing up a game), [mario-kart-world.md](docs/mario-kart-world.md) (how the first port was made) |
-| `AGENTS.md` | notes for AI coding assistants |
-| `CHANGELOG.md` | what changed, release by release |
+| Cycle compact, detailed and hidden performance overlay | **1** |
+| Open settings / close settings | **2** / **Esc** |
+| Toggle fullscreen | **Control + Command + F** or the green window button |
+| Move / D-pad | **WASD** / **arrow keys** |
+| A, B, X, Y / L, R / ZL, ZR | **J K U I** / **Q E** / **L R** |
+| Plus, minus / stick presses | **Return, Tab** / **F, G** |
+| Quit | **Command + Q** |
 
-## Contributing
+Controller buttons follow Nintendo positions. On an Xbox controller, **B confirms** and **A goes back**. Hold split Joy-Con halves sideways. Motion controls are unavailable while split.
 
-**No code needed: share your pipelines.** After playing places the list may lack (other courses, modes, battle), run `./tools/pipelines.py new` and attach the file it writes (`pipelines-<title ID>.tsv`) to an issue or pull request. It holds shader keys and render settings only, no game data or personal information. Maintainers add it with `./tools/pipelines.py merge <file>`. The idea comes from [MacNativeGames](https://github.com/ly05010419/MacNativeGames)' shared shader list, by ly05010419.
+**Play** and **Controls** show everyday choices first. Expand **Advanced settings**, **Advanced controls** or **Testing & diagnostics** for more. A change count shows which groups have overrides. Display mode, the overlay and Joy-Con splitting apply immediately. Restart for other changes.
 
-Other improvements are welcome too: speed-ups, fixes, testing on other Macs, game updates and new games. Open an issue with the log and screenshots, or a pull request. Give speed-ups an off switch and check that the picture is unchanged. Never attach game files, shader dumps, Metal libraries, saves or built apps.
+To restore the recommended defaults, hold **Option** while opening the app, then choose **Reset** and **Play**. Performance mode skips one reflection update. Turn it off for full reflections.
 
-## Licences and credits
+## Compatibility
 
-MIT, except `nxnative/dm/gfx/tools/nx2_lower/` (GPL-3.0-or-later) and the third-party code in `nxnative/dm/third_party/`. Built on nxnative by seedds, the Switch 2 patch series by potentialad9091, Eglantine's shader lowering and Ryujinx's shader translator; the shared pipeline list and the overlay / settings panel design follow MacNativeGames by ly05010419. Details: [NOTICE.md](NOTICE.md), [LEGAL.md](LEGAL.md).
+| Mario Kart World version | Status |
+|---|---|
+| **1.8.0 · recommended** | Tested on this fork in menus and one- through four-player races |
+| 1.0.0 · legacy | Its build ID remains recognized. Earlier builds were tested on M1 Max. This revision has not been retested on 1.0.0. |
+| Other versions | Unsupported. The build stops on an unknown build ID. |
+
+The app displays the version detected from your game files. See [the game profile](games/mario-kart-world/README.md) for known issues, including distant shadows, lighting and occasional first-use stutter.
+
+## Troubleshooting
+
+<details>
+<summary>Missing graphics or a stutter in a new area</summary>
+
+The app saves new shaders locally. After quitting the game, run the following from the project directory to incorporate new captures.
+
+```bash
+./switch2mac.py refresh && ./switch2mac.py install
+```
+
+If refresh finds nothing new, the command skips installation. If the ground or water looks wrong, try switching off **Sparse render targets** in Advanced settings and restart.
+
+</details>
+
+<details>
+<summary>Save data, logs and local testing</summary>
+
+- Saves live in `~/Library/Application Support/nxnative/0400C3F00006E000/save`.
+- The app log is `~/Library/Logs/nxnative/0400C3F00006E000.log`.
+- `./switch2mac.py run` starts the local development build without saved launcher preferences. Use `./switch2mac.py run --print` to check effective settings without launching.
+- For a windowed test, run `./switch2mac.py run DM_FULLSCREEN=0`.
+
+</details>
+
+## Help test more Macs
+
+If this fork helped you get a race running, **star the repository** to help other Mac players find it. A useful performance report includes the Mac model, memory, macOS version, game version, player count, course, frame rate and peak footprint. Share only the relevant measurements and redacted error messages. Keep game content, screenshots, full logs, personal paths and saves out of public reports.
+
+Pull requests are welcome. For pipeline coverage, run `./tools/pipelines.py new` after playing and review the generated table of keys and settings before submitting it. See [the porting guide](docs/porting.md), [technical notes](docs/mario-kart-world.md) and [contributor instructions](AGENTS.md).
+
+## Credits and licensing
+
+This fork builds on [andrea-depasquale/switch2mac](https://github.com/andrea-depasquale/switch2mac), the original work by azmasm, [nxnative](https://github.com/seedds/nxnative) by seedds, and Switch 2 work by potentialad9091. The shader tools incorporate Eglantine and Ryujinx work. MacNativeGames inspired the shared pipeline list and settings design.
+
+See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md) for the MIT terms, the [GPL-3.0-or-later shader tool](nxnative/dm/gfx/tools/nx2_lower/COPYING) and third-party licenses. Nintendo, Nintendo Switch 2 and Mario Kart are trademarks of Nintendo. This independent project has no affiliation with or endorsement from Nintendo.
