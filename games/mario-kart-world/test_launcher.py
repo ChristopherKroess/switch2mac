@@ -42,7 +42,8 @@ class LauncherTests(unittest.TestCase):
 
     def test_recommendations(self):
         self.assertEqual(len(self.rows), len(self.defaults))
-        expected = dict(DM_MEM_MAP_LIMIT='1', DM_NVN_PKG_WALL='1', DM_NVN_PKG_EVICT='4',
+        expected = dict(DM_FULLSCREEN='1', DM_NVN_NX2_SCENERY='1', DM_NVN_NX2_RANGE_SIZE='1',
+                        DM_MEM_MAP_LIMIT='1', DM_NVN_PKG_WALL='1', DM_NVN_PKG_EVICT='4',
                         DM_SPARSE_CHUNK_MB='8', DM_SPARSE_DRAIN='1', DM_SPARSE_RT='1',
                         DM_NVN_SDX_CACHE='1', DM_NVN_CBUF_CACHE='1', DM_NVN_ENC_THREAD='1',
                         DM_NVN_TBDR='1', DM_NVN_SKIP_FS='83ea368cd702b9de,b655102c70882fe9',
@@ -63,7 +64,7 @@ class LauncherTests(unittest.TestCase):
         raw = self.raw()
         self.assertEqual(raw['DM_NVN_TBDR_OFF'], 'store')
         self.assertEqual(raw['DM_FPS'], '60')
-        for key in ('DM_NVN_ASYNC_SUBMIT', 'DM_NVN_MEM_LIFE', 'DM_TEST_PLAYERS', 'DM_FOCUS_IGNORE', 'DM_NVN_SKIP_CS'):
+        for key in ('DM_NVN_ASYNC_SUBMIT', 'DM_NVN_SKIP_CS'):
             self.assertNotIn(key, raw)
         rules = pack_app.settings_rules(self.rows)
         self.assertEqual({r['env']: r['default'] for r in rules}, self.defaults)
@@ -74,6 +75,15 @@ class LauncherTests(unittest.TestCase):
                 self.assertGreater(len(set(rule['values'])), 1)
             else:
                 self.assertTrue(rule['min'] <= float(rule['default']) <= rule['max'])
+
+    def test_groups(self):
+        basic = [r['env'] for r in self.rows if r['level'] == 'basic']
+        self.assertEqual(basic, ['DM_FULLSCREEN', 'DM_OVERLAY', 'DM_NVN_SKIP_FS',
+                                 'DM_JOYCON_SPLIT', 'DM_RUMBLE', 'DM_RUMBLE_GAIN'])
+        testing = {r['env']: r['default'] for r in self.rows if r['level'] == 'testing'}
+        self.assertEqual(testing, dict(DM_NVN_MEM_LIFE='0', DM_TEST_PLAYERS='0', DM_FOCUS_IGNORE='0'))
+        self.assertEqual({r['section'] for r in self.rows}, {'Play', 'Controls'})
+        self.assertEqual(self.raw('DM_FULLSCREEN=0')['DM_FULLSCREEN'], '0')
 
     def test_overrides(self):
         os.environ['DM_NVN_PKG_EVICT'] = '60'
