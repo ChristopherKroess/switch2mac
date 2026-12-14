@@ -389,6 +389,9 @@ static NSColor *ui_accent(void) { return [NSColor colorWithCalibratedRed:80/255.
 @implementation DmPanelRow @end
 @interface DmPanel : NSView
 @property(strong) NSMutableArray<DmPanelRow *> *rows;
+@property(strong) NSStackView *stack;
+@property(strong) NSScrollView *scroll;
+@property(strong) NSMutableArray<NSButton *> *groups;
 @end
 static DmPanel *g_panel;
 static NSMutableDictionary<NSString *, NSString *> *g_pending_settings;   // main thread, includes edits made since launch
@@ -423,12 +426,37 @@ static NSString *slider_title(NSDictionary *s, double value) {
     NSTextField *sub = panel_label(@"2 or Esc closes · Overlay, display mode and Joy-Con split apply immediately. Other changes apply on restart.", 11, NSFontWeightMedium, ui_accent());
     [sub.widthAnchor constraintLessThanOrEqualToConstant:r.size.width - 56].active = YES;
     [st addArrangedSubview:title]; [st addArrangedSubview:sub];
-    NSString *sec = nil;
+    self.stack = st;
+    self.groups = [NSMutableArray array];
+    const char *mode = getenv("DM_SETTINGS_GROUPS");
+    BOOL grouped = !mode || strcmp(mode, "0");
+    NSString *sec = nil, *level = nil;
+    NSButton *group = nil;
     for (NSDictionary *s in list) {
         NSString *sc = [s[@"section"] isEqual:@"Game"] ? @"DISPLAY" : [s[@"section"] uppercaseString];
-        if (![sc isEqual:sec]) { sec = sc; NSTextField *h = panel_label(sc, 11, NSFontWeightBold, [NSColor colorWithWhite:0.6 alpha:1]); [st addArrangedSubview:h]; [st setCustomSpacing:4 afterView:h]; }
-        [st addArrangedSubview:[self card:s]];
+        if (![sc isEqual:sec]) {
+            sec = sc; level = nil;
+            NSTextField *h = panel_label(sc, 11, NSFontWeightBold, [NSColor colorWithWhite:0.6 alpha:1]);
+            [st addArrangedSubview:h]; [st setCustomSpacing:4 afterView:h];
+        }
+        NSString *next = grouped ? (s[@"level"] ?: @"basic") : @"basic";
+        if (![next isEqual:level]) {
+            level = next; group = nil;
+            if ([level isEqual:@"advanced"] || [level isEqual:@"testing"]) {
+                group = [NSButton buttonWithTitle:@"" target:self action:@selector(toggleGroup:)];
+                group.alignment = NSTextAlignmentLeft; group.bordered = NO;
+                group.font = [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold];
+                group.tag = self.rows.count;
+                [self.groups addObject:group]; [st addArrangedSubview:group];
+                [group.widthAnchor constraintEqualToConstant:r.size.width - 56].active = YES;
+                [group.heightAnchor constraintEqualToConstant:28].active = YES;
+            }
+        }
+        NSView *card = [self card:s];
+        card.hidden = group != nil;
+        [st addArrangedSubview:card];
     }
+    [self updateGroups];
     if (!list.count) [st addArrangedSubview:panel_label(@"No settings list in this app (Resources/dm/launcher.json).", 12, NSFontWeightRegular, NSColor.whiteColor)];
     NSScrollView *sv = [[NSScrollView alloc] initWithFrame:self.bounds]; sv.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     sv.drawsBackground = NO; sv.hasVerticalScroller = YES;
@@ -438,9 +466,46 @@ static NSString *slider_title(NSDictionary *s, double value) {
     CGFloat w = r.size.width - 16; [st.widthAnchor constraintEqualToConstant:w].active = YES;
     doc.frame = NSMakeRect(0, 0, w, 100000); [doc layoutSubtreeIfNeeded];
     doc.frame = NSMakeRect(0, 0, w, ceil(st.frame.size.height) + 8); [doc layoutSubtreeIfNeeded];
-    sv.documentView = doc; [self addSubview:sv];
+    self.scroll = sv; sv.documentView = doc; [self addSubview:sv];
     [doc scrollPoint:NSMakePoint(0, doc.isFlipped ? 0 : doc.bounds.size.height)];
     return self;
+}
+- (NSArray<DmPanelRow *> *)members:(NSButton *)button {
+    NSUInteger start = button.tag, end = start + 1;
+    NSDictionary *first = self.rows[start].s;
+    while (end < self.rows.count && [self.rows[end].s[@"section"] isEqual:first[@"section"]] &&
+           [self.rows[end].s[@"level"] isEqual:first[@"level"]]) end++;
+    return [self.rows subarrayWithRange:NSMakeRange(start, end - start)];
+}
+- (void)updateGroups {
+    for (NSButton *button in self.groups) {
+        NSArray<DmPanelRow *> *members = [self members:button];
+        NSDictionary *s = members.firstObject.s;
+        NSString *name = [s[@"level"] isEqual:@"testing"] ? @"Testing & diagnostics" :
+                         [s[@"section"] isEqual:@"Controls"] ? @"Advanced controls" : @"Advanced settings";
+        NSInteger changed = 0;
+        for (DmPanelRow *row in members) {
+            NSString *v = setting_value(row.s), *def = row.s[@"default"];
+            if ([row.s[@"kind"] isEqual:@"range"] ? fabs(v.doubleValue - def.doubleValue) > 1e-6 : ![v isEqual:def]) changed++;
+        }
+        BOOL closed = members.firstObject.title.superview.hidden;
+        NSString *suffix = changed ? [NSString stringWithFormat:@"  ·  %ld changed", (long)changed] : @"";
+        button.title = [NSString stringWithFormat:@"%@  %@%@", closed ? @"▸" : @"▾", name, suffix];
+        button.accessibilityLabel = [NSString stringWithFormat:@"%@, %@%@", name, closed ? @"collapsed" : @"expanded", suffix];
+    }
+}
+- (void)toggleGroup:(NSButton *)button {
+    NSView *doc = self.scroll.documentView;
+    CGFloat top = NSHeight(doc.bounds) - NSMaxY(self.scroll.documentVisibleRect);
+    for (DmPanelRow *row in [self members:button]) {
+        NSView *card = row.title.superview;
+        card.hidden = !card.hidden;
+    }
+    [self updateGroups];
+    [doc layoutSubtreeIfNeeded];
+    [doc setFrameSize:NSMakeSize(NSWidth(doc.frame), ceil(NSHeight(self.stack.frame)) + 8)];
+    [doc layoutSubtreeIfNeeded];
+    [doc scrollPoint:NSMakePoint(0, NSHeight(doc.bounds) - MAX(top, 0) - NSHeight(self.scroll.contentView.bounds))];
 }
 - (BOOL)isFlipped { return YES; }
 - (NSView *)card:(NSDictionary *)s {
@@ -485,6 +550,7 @@ static NSString *slider_title(NSDictionary *s, double value) {
     NSString *env = s[@"env"]; NSUserDefaults *u = settings_store(); NSString *key = [@"launcher." stringByAppendingString:env];
     if (!g_pending_settings) g_pending_settings = [NSMutableDictionary new];
     g_pending_settings[env] = v;
+    [self updateGroups];
     if ([v isEqual:s[@"default"]]) [u removeObjectForKey:key]; else [u setObject:v forKey:key];
     LOG("front end: setting %s = %s (%s)", env.UTF8String, v.UTF8String, u ? "saved for the next launch" : "not saved: no app preferences");
     if ([env isEqual:@"DM_JOYCON_SPLIT"] && !g_merge) { jc_set([v isEqual:@"1"]); pads_changed(nil); }   // at once, not only from the next launch
