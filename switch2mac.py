@@ -170,9 +170,17 @@ def host_and_app(a, tid, w, lib, e):
     say('app')
     run([py(), g['dir'] / 'launcher.py', NX, w / 'build/patched', w / 'build/launcher.json'], env=e)
     app = w / f'{g["name"]}.app'
+    # Builds predating version.txt can contain the base game. Never label
+    # those with the recommended version from the game catalogue.
+    if (w / 'version.txt').is_file():
+        version = (w / 'version.txt').read_text().strip()
+    else:
+        found, bid = title_and_build(w / 'extract/ExeFS')
+        if found != tid: sys.exit('title.txt does not match the extracted game')
+        version = check_version(tid, bid)
     run([py(), NX / 'dm/mac/pack_app.py', app, '--host', NX / 'dm/host/dmhost', '--patched', w / 'build/patched', '--romfs', w / 'extract/RomFS.img',
          '--msl', lib, '--tables', prof, '--font', font, '--env-file', g['dir'] / 'env.txt', '--settings', w / 'build/launcher.json', '--launcher-window', 'off',
-         '--title-id', tid, '--name', g['name'], '--version', (w / 'version.txt').read_text().strip() if (w / 'version.txt').exists() else g['version'], '--lang', 'en-US', '--marker', g['marker']], env=e)
+         '--title-id', tid, '--name', g['name'], '--version', version, '--lang', 'en-US', '--marker', g['marker']], env=e)
     (w / 'title.txt').write_text(tid)
     print(f'\ndone: {app}\nnext: ./switch2mac.py install')
 
