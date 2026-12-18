@@ -295,11 +295,25 @@ static void note_merged(void) {   // logs the players whose npad the game does n
         else LOG("hid: player %d's controller is not used: the game supports no npad %d", p + 1, p);
     }
 }
+// DM_PAD_HOLD (on by default; 0 = off): a player whose controller went away stays connected for the game, with nothing pressed, until the host quits. A game in a match reacts
+// to a lost controller by stopping play (Mario Kart World offers only "Return to title"); held, the next controller to connect takes that player (the lowest free slot,
+// pad_slots.h) and play goes on, as a swap of controllers should. The cost: the game counts a held player as present in its own controller screens
+static uint32_t held_players(uint32_t mask) {
+    static int on = -1; static _Atomic uint32_t held;
+    if (on < 0) { const char *e = getenv("DM_PAD_HOLD"); on = !(e && *e == '0'); }
+    if (!on) return mask;
+    uint32_t h = atomic_fetch_or(&held, mask) | mask;
+    if (h & ~mask) { static _Atomic uint32_t told; if ((atomic_exchange(&told, h & ~mask)) != (h & ~mask)) for (int p = 1; p < DM_PLAYERS; p++) if ((h & ~mask) >> p & 1) LOG("hid: player %d has no controller: held connected for the game until one connects (DM_PAD_HOLD=0: off)", p + 1); }
+    return h;
+}
 void dm_pad_players(uint32_t mask) {
-    mask = (mask | 1u) & ((1u << DM_PLAYERS) - 1);
+    for (int p = 1; p < DM_PLAYERS; p++) if (!(mask >> p & 1)) {
+        dm_pad_set_player(p, 0, 0, 0, 0, 0);
+        atomic_store(&g_pad_latch[p], 0);   // a disconnected player must not deliver an unread button press
+    }
+    mask = held_players((mask | 1u) & ((1u << DM_PLAYERS) - 1));
     uint32_t old = atomic_exchange(&g_players, mask);
     for (int p = 1; p < DM_PLAYERS; p++) if ((old ^ mask) >> p & 1) {
-        if (!(mask >> p & 1)) dm_pad_set_player(p, 0, 0, 0, 0, 0);   // a controller that went away leaves nothing pressed
         if (atomic_load(&g_ids_supported) & id_bit((uint32_t)p)) style_changed((uint32_t)p);
     }
     note_merged();
