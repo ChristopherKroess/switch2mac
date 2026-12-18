@@ -10373,6 +10373,60 @@ static id<MTL4ComputeCommandEncoder> dispatch_enc(void) {
     args_dirty_all();
     return e;
 }
+#ifdef C0_NX2_DISPATCH
+// MKW 1.8.0 rebuilds its scenery candidates when the camera changes cells.
+// Group 0 clears {count, groups, 1, 1} in the same dispatch that appends the
+// candidates. A threadgroup barrier cannot order that clear against other
+// groups. Initialize the header in a separate, ordered copy. The replacement
+// retains the original distance test, 96-byte records and argument layout.
+static id<MTLComputePipelineState> nx2_compact_scenery(const p_dispatch *dp) {
+    static int mode = -1;
+    if (mode < 0) mode = sw_mode("DM_NVN_NX2_SCENERY", 0);
+    if (!sw_on(mode) || !dp->ind) return nil;
+    const p_bind_buf *s = S.ssbo[5], *u = &S.ubo[5][0];
+    // The indirect group count is GPU-written. Bound the kernel to the
+    // measured array capacity even if the indirect arguments are stale.
+    const uint64_t bytes = 59456u * 96;
+    void *hb, *mb; uint64_t ho, off;
+    if (u->size < 80 || s[0].size != bytes || s[1].size < bytes || s[2].size < 16 ||
+        !mtl_addr(u->addr, 80, &mb, &off) || !mtl_addr(s[0].addr, bytes, &mb, &off) ||
+        !mtl_addr(s[1].addr, bytes, &mb, &off) || !mtl_addr(s[2].addr, 16, &hb, &ho)) return nil;
+    static id<MTLComputePipelineState> ps; static int failed;
+    if (failed) return nil;
+    if (!ps) {
+        static const char *msl = "#include <metal_stdlib>\nusing namespace metal;\n"
+            "struct Item { float4 row[6]; };\n"
+            "struct Args { constant float4 *centres; device atomic_uint *header; device const Item *src; device Item *dst; };\n"
+            "kernel void scenery(constant Args &a [[buffer(0)]], uint i [[thread_position_in_grid]]) {\n"
+            "    if (i >= 59456u) return;\n"
+            "    device const Item &v = a.src[i];\n"
+            "    if (as_type<uint>(v.row[4].z) == 0xffffffffu) return;\n"
+            "    float3 pos(v.row[0].w, v.row[1].w, v.row[2].w);\n"
+            "    float radius = v.row[5].w + 90.50966644f;\n"
+            "    float best = INFINITY;\n"
+            "    for (uint j = 0; j < 5; j++) {\n"
+            "        float3 d = a.centres[j].xyz - pos;\n"
+            "        best = precise::min(best, fma(d.z, d.z, fma(d.x, d.x, d.y * d.y)));\n"
+            "    }\n"
+            "    if (best > radius * radius) return;\n"
+            "    uint index = atomic_fetch_add_explicit(a.header, 1u, memory_order_relaxed);\n"
+            "    a.dst[index] = v;\n"
+            "    atomic_fetch_max_explicit(a.header + 1, index / 64 + 1, memory_order_relaxed);\n"
+            "}\n";
+        NSError *err = nil;
+        id<MTLLibrary> lib = [g_dev newLibraryWithSource:@(msl) options:nil error:&err];
+        id<MTLFunction> fn = [lib newFunctionWithName:@"scenery"];
+        ps = fn ? [g_dev newComputePipelineStateWithFunction:fn error:&err] : nil;
+        if (!ps) { failed = 1; MLOG("DM_NVN_NX2_SCENERY unavailable: %s", err.localizedDescription.UTF8String); return nil; }
+        MLOG("DM_NVN_NX2_SCENERY: ordered scenery counter reset");
+    }
+    const uint32_t header[4] = {0, 0, 1, 1};
+    id<MTLBuffer> buf; size_t pos = arena_alloc(sizeof header, &buf);
+    memcpy((uint8_t *)buf.contents + pos, header, sizeof header);
+    enc_b_copy_buffer(dispatch_enc(), buf, pos, (__bridge id<MTLBuffer>)hb, ho, sizeof header);
+    return ps;
+}
+#endif
 static void dispatch(const p_dispatch *dp) {
     zskip_clear();
     g_wr_epoch++; g_mdx_epoch++;
@@ -10415,6 +10469,12 @@ static void dispatch(const p_dispatch *dp) {
     if (g_nubd && ubd_conflict_cs(cs, dp->ind)) { g_ubd_conflicts++; ubd_land(); }   // see ubd_conflict_cs
     rp_end();
     image_prepare(prog_get(S.cprog), 0x20);
+#ifdef C0_NX2_DISPATCH
+    if (!strncmp(cs->key, "e00784275819936d", 16)) {
+        id<MTLComputePipelineState> compact = nx2_compact_scenery(dp);
+        if (compact) ps = compact;
+    }
+#endif
     int own = dispatch_own();
     if (own && g_blit) { enc_b_end(g_blit); g_blit = nil; }
     id<MTLComputeCommandEncoder> ce = own ? pg_compute() : (id<MTLComputeCommandEncoder>)dispatch_enc();
