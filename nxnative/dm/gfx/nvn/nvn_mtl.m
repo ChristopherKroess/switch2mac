@@ -7412,6 +7412,18 @@ static __unsafe_unretained id<MTLBuffer> g_c0_dim_buf; static size_t g_c0_dim_of
 // them lit the whole world white through the fog constants. 7 compute programs read +4, 2 read +8; none reads +0
 #if defined(DM_GAME_NVN_API_MAJOR) && DM_GAME_NVN_API_MAJOR >= 200
 #define C0_NX2_DISPATCH 4
+// These two NVN2 indirect draw builders declare one uniform and four storage
+// buffers. Slot 3's byte size is at 0x10 + (1 + 3) * 0x10 + 8. They reserve
+// the last 8-byte record for the counter shared by all threadgroups. A
+// zero size makes (size / 8 - 1) wrap, so the final thread overwrites it.
+static int nx2_range_builder(const char *key) {
+    return !strncmp(key, "2bbf6355470292af", 16) || !strncmp(key, "0dfb6f86b9c5cafa", 16);
+}
+static int nx2_range_size(void) {
+    static int mode = -1;
+    if (mode < 0) mode = sw_mode("DM_NVN_NX2_RANGE_SIZE", 0);
+    return sw_on(mode);
+}
 #endif
 static uint64_t g_geo_bind[5];
 static int encode_args_(id<MTLCommandEncoder> en, NvShader *sh, int nvn_stage, int metal_vertex);
@@ -7657,6 +7669,10 @@ static int encode_args_(id<MTLCommandEncoder> en, NvShader *sh, int nvn_stage, i
                         memcpy(d + DMSH_C0_DISPATCH, g_dispatch_dim, 12); g_c0_dim_buf = db; g_c0_dim_off = doff + DMSH_C0_DISPATCH;
 #ifdef C0_NX2_DISPATCH
                         memcpy(d + C0_NX2_DISPATCH, g_dispatch_dim, 12);
+                        if (nx2_range_builder(sh->key) && nx2_range_size()) {
+                            uint32_t size = (uint32_t)S.ssbo[5][3].size;
+                            memcpy(d + 0x58, &size, sizeof size);
+                        }
 #endif
                         for (int r = 0; r < DMSH_C0_CS_UBO_SLOTS; r++) { uint64_t a = S.ubo[5][r].addr; uint32_t n = (uint32_t)S.ubo[5][r].size; memcpy(d + DMSH_C0_CS_UBO + DMSH_C0_ROW * r, &a, 8); memcpy(d + DMSH_C0_CS_UBO + DMSH_C0_ROW * r + 8, &n, 4); }
                     }
